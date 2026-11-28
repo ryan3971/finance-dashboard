@@ -1,6 +1,11 @@
 #!/bin/sh
+# Quality gate, commit layer. Fails closed: any step that fails or cannot run blocks the commit.
+# Uses the same ESLint config and pnpm scripts as CI (see knowledge/quality-gate.md).
+
+# 1. Lint the staged files (no autofix: fix by hand, then re-stage).
 pnpm lint-staged
 
+# 2. Typecheck each workspace the staged files touch. packages/shared changes affect every consumer.
 STAGED=$(git diff --cached --name-only)
 
 check_shared=false
@@ -11,7 +16,6 @@ echo "$STAGED" | grep -q "^packages/shared/" && check_shared=true
 echo "$STAGED" | grep -q "^apps/api/" && check_api=true
 echo "$STAGED" | grep -q "^apps/web/" && check_web=true
 
-# shared changes affect all consumers
 if $check_shared; then
   check_api=true
   check_web=true
@@ -20,3 +24,18 @@ fi
 if $check_shared; then pnpm --filter @finance/shared typecheck; fi
 if $check_api; then pnpm --filter api typecheck; fi
 if $check_web; then pnpm --filter web typecheck; fi
+
+# 3. Secret scan of the staged changes. CI runs gitleaks over the PR too.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so the secret scan cannot run. Commit blocked." >&2
+  echo "Install it (brew install gitleaks) and commit again." >&2
+  exit 1
+fi
+
+gitleaks_code=0
+gitleaks git --pre-commit --staged --redact --no-banner || gitleaks_code=$?
+if [ "$gitleaks_code" -ne 0 ]; then
+  echo "" >&2
+  echo "pre-commit: gitleaks exited $gitleaks_code (a finding above, or a crash). Commit blocked." >&2
+  exit 1
+fi
