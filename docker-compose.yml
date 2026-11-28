@@ -23,7 +23,7 @@ services:
       dockerfile: apps/api/Dockerfile
       target: build
     command: pnpm --filter api dev
-    env_file: .env
+    env_file: apps/api/.env
     environment:
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/finance_dev
     ports:
