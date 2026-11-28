@@ -195,6 +195,7 @@ describe('POST /api/v1/categories', () => {
       .send(categoryRequest({ name: 'No Income Flag' }));
 
     expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'CATEGORY_MISSING_INCOME_FLAG' });
   });
 
   it('returns 400 when parentId does not exist', async () => {

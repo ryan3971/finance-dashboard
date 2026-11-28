@@ -1,6 +1,7 @@
 import { isNull } from 'drizzle-orm';
 import { categories } from '@/db/schema';
 import type { db as defaultDb, DbTransaction } from '@/db';
+import { assertDefined } from '@/lib/assert';
 
 /**
  * Copy the system category tree (userId = null) to a specific user.
@@ -27,37 +28,44 @@ export async function seedUserCategories(
     (c): c is typeof c & { parentId: string } => c.parentId !== null
   );
 
+  // System id → the user's copy. One insert per top-level row pairs each copy
+  // with its source by id; matching a multi-row RETURNING by name broke when
+  // two system top-level categories shared a name.
   const idMap = new Map<string, string>();
-
-  if (topLevel.length > 0) {
-    const inserted = await tx
+  for (const c of topLevel) {
+    const [row] = await tx
       .insert(categories)
-      .values(
-        topLevel.map((c) => ({
-          userId,
-          name: c.name,
-          isIncome: c.isIncome,
-          icon: c.icon,
-          parentId: null,
-        }))
-      )
-      .returning({ id: categories.id, name: categories.name });
-
-    for (const row of inserted) {
-      const original = topLevel.find((c) => c.name === row.name);
-      if (original) idMap.set(original.id, row.id);
-    }
-  }
-
-  if (subs.length > 0) {
-    await tx.insert(categories).values(
-      subs.map((c) => ({
+      .values({
         userId,
         name: c.name,
         isIncome: c.isIncome,
         icon: c.icon,
-        parentId: idMap.get(c.parentId) ?? c.parentId,
-      }))
+        parentId: null,
+      })
+      .returning({ id: categories.id });
+    assertDefined(row, `Expected insert for category "${c.name}"`);
+    idMap.set(c.id, row.id);
+  }
+
+  if (subs.length > 0) {
+    await tx.insert(categories).values(
+      subs.map((c) => {
+        const parentId = idMap.get(c.parentId);
+        // Falling back to the system id would attach the user's subcategory to
+        // a system parent. Throwing rolls back the caller's transaction.
+        if (parentId === undefined) {
+          throw new Error(
+            `System subcategory "${c.name}" has no top-level parent to copy under`
+          );
+        }
+        return {
+          userId,
+          name: c.name,
+          isIncome: c.isIncome,
+          icon: c.icon,
+          parentId,
+        };
+      })
     );
   }
 }

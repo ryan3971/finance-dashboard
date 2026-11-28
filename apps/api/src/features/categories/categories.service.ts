@@ -114,7 +114,7 @@ export async function createCategory(
 
   // Creating a top-level category — isIncome is required
   if (input.isIncome === undefined) {
-    throw new CategoryError(CategoryErrorCode.INVALID_PARENT);
+    throw new CategoryError(CategoryErrorCode.MISSING_INCOME_FLAG);
   }
 
   const [created] = await conn
