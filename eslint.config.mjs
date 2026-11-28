@@ -9,9 +9,26 @@ import checkFilePlugin from 'eslint-plugin-check-file';
 import globals from 'globals';
 import pluginRouter from '@tanstack/eslint-plugin-router';
 
+// `@finance/shared` has no root export; import through its sub-paths (CLAUDE.md, packages/shared).
+const sharedRootImport = {
+  name: '@finance/shared',
+  message:
+    'Import through a sub-path: @finance/shared/constants, /schemas/<name> or /types/<name>.',
+};
+
+// Vitest focus markers (`describe.only`, `it.only`, `test.only`, and their `.each` forms) silently
+// skip the rest of a file's tests.
+const focusMarkerSelectors = [
+  "CallExpression > MemberExpression.callee[object.name=/^(describe|it|test)$/][property.name='only']",
+  "MemberExpression[object.object.name=/^(describe|it|test)$/][object.property.name='only']",
+].map((selector) => ({
+  selector,
+  message: 'Remove the .only focus marker before committing.',
+}));
+
 export default defineConfig(
   // ── Global ignores ─────────────────────────────────────────────────────────
-  { ignores: ['**/*.d.ts', '.claude/**'] },
+  { ignores: ['**/*.d.ts', '**/dist/**', '.claude/**'] },
 
   // ── Base: all files ────────────────────────────────────────────────────────
   // JS-only recommended rules applied globally (no type-checking required)
@@ -443,8 +460,21 @@ export default defineConfig(
     },
   },
 
+  // ── Repo conventions: focus markers, shared root import, debugger ─────────
+  // Each rule measured at 0 findings over src before going in as `error` (quality gate B1).
+  {
+    name: 'repo/conventions',
+    files: ['**/*.{ts,tsx}'],
+    rules: {
+      'no-debugger': 'error',
+      'no-restricted-syntax': ['error', ...focusMarkerSelectors],
+      'no-restricted-imports': ['error', { paths: [sharedRootImport] }],
+    },
+  },
+
   // ── API: intra-feature layer ordering  (routes → services → db) ───────────
   // Service files sit below route handlers; they must not reach upward into routes.
+  // Repeats sharedRootImport: a later config replaces an earlier one's options for the same rule.
   {
     name: 'api/layer-ordering',
     files: ['apps/api/src/features/**/*.services.ts'],
@@ -452,6 +482,7 @@ export default defineConfig(
       'no-restricted-imports': [
         'error',
         {
+          paths: [sharedRootImport],
           patterns: [
             {
               group: ['*.routes', '*.routes.ts'],
