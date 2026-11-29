@@ -16,11 +16,29 @@ function getCategoriesData(env: SeedEnv) {
   return TEST_CATEGORIES;
 }
 
+/**
+ * Throws when two top-level entries share a name. The loop below finds an
+ * existing top-level row by name only, so a repeated name would be skipped and
+ * its subcategories attached to the first entry's row without any error.
+ */
+export function assertUniqueTopLevelNames(
+  data: readonly { name: string }[]
+): void {
+  const seen = new Set<string>();
+  for (const { name } of data) {
+    if (seen.has(name)) {
+      throw new Error(`Seed data has two top-level categories named "${name}"`);
+    }
+    seen.add(name);
+  }
+}
+
 export async function addSystemCategories(
   env: SeedEnv,
   db: DbLike = defaultDb
 ): Promise<void> {
   const data = getCategoriesData(env);
+  assertUniqueTopLevelNames(data);
   let inserted = 0;
   let skipped = 0;
 

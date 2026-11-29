@@ -29,8 +29,9 @@ export async function seedUserCategories(
   );
 
   // System id → the user's copy. One insert per top-level row pairs each copy
-  // with its source by id; matching a multi-row RETURNING by name broke when
-  // two system top-level categories shared a name.
+  // with its source by id; matching a multi-row RETURNING by name attaches
+  // subcategories to the wrong copy when two system top-level categories share
+  // a name.
   const idMap = new Map<string, string>();
   for (const c of topLevel) {
     const [row] = await tx
@@ -47,25 +48,25 @@ export async function seedUserCategories(
     idMap.set(c.id, row.id);
   }
 
-  if (subs.length > 0) {
-    await tx.insert(categories).values(
-      subs.map((c) => {
-        const parentId = idMap.get(c.parentId);
-        // Falling back to the system id would attach the user's subcategory to
-        // a system parent. Throwing rolls back the caller's transaction.
-        if (parentId === undefined) {
-          throw new Error(
-            `System subcategory "${c.name}" has no top-level parent to copy under`
-          );
-        }
-        return {
-          userId,
-          name: c.name,
-          isIncome: c.isIncome,
-          icon: c.icon,
-          parentId,
-        };
-      })
+  const subRows: (typeof categories.$inferInsert)[] = [];
+  for (const c of subs) {
+    const parentId = idMap.get(c.parentId);
+    // Falling back to the system id would attach the user's subcategory to a
+    // system parent. Throwing rolls back the caller's transaction.
+    assertDefined(
+      parentId,
+      `System subcategory "${c.name}" has no top-level parent to copy under`
     );
+    subRows.push({
+      userId,
+      name: c.name,
+      isIncome: c.isIncome,
+      icon: c.icon,
+      parentId,
+    });
+  }
+
+  if (subRows.length > 0) {
+    await tx.insert(categories).values(subRows);
   }
 }

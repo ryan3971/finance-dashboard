@@ -10,26 +10,31 @@ import { seedUserCategories } from './user-categories';
 // parallel test files (system categories are shared across workers).
 class Rollback extends Error {}
 
+interface Parent {
+  name: string;
+  isIncome: boolean;
+}
+
 const app = createApp();
 
 describe('seedUserCategories', () => {
   it('attaches each subcategory to the copy of its own parent when system top-level names repeat', async () => {
     const { user } = await registerUser(app);
-    let parentNames: Record<string, string | undefined> = {};
+    let parents: Record<string, Parent | undefined> = {};
 
     await db
       .transaction(async (tx) => {
         const [first, second] = await tx
           .insert(categories)
           .values([
-            { userId: null, name: 'I3 Dup', isIncome: false, parentId: null },
-            { userId: null, name: 'I3 Dup', isIncome: true, parentId: null },
+            { userId: null, name: 'Shared Name', isIncome: false, parentId: null },
+            { userId: null, name: 'Shared Name', isIncome: true, parentId: null },
           ])
           .returning({ id: categories.id });
         if (!first || !second) throw new Error('system insert returned no rows');
         await tx.insert(categories).values([
-          { userId: null, name: 'I3 Sub A', isIncome: false, parentId: first.id },
-          { userId: null, name: 'I3 Sub B', isIncome: true, parentId: second.id },
+          { userId: null, name: 'Expense Child', isIncome: false, parentId: first.id },
+          { userId: null, name: 'Income Child', isIncome: true, parentId: second.id },
         ]);
 
         await seedUserCategories(user.id, tx);
@@ -45,23 +50,31 @@ describe('seedUserCategories', () => {
           .where(
             and(
               eq(categories.userId, user.id),
-              inArray(categories.name, ['I3 Dup', 'I3 Sub A', 'I3 Sub B'])
+              inArray(categories.name, ['Shared Name', 'Expense Child', 'Income Child'])
             )
           );
         const byId = new Map(copies.map((c) => [c.id, c]));
         const parentOf = (name: string) => {
           const sub = copies.find((c) => c.name === name);
           const parent = sub?.parentId ? byId.get(sub.parentId) : undefined;
-          return parent ? `${parent.name}/${String(parent.isIncome)}` : undefined;
+          return parent
+            ? { name: parent.name, isIncome: parent.isIncome }
+            : undefined;
         };
-        parentNames = { a: parentOf('I3 Sub A'), b: parentOf('I3 Sub B') };
+        parents = {
+          expense: parentOf('Expense Child'),
+          income: parentOf('Income Child'),
+        };
         throw new Rollback();
       })
       .catch((err: unknown) => {
         if (!(err instanceof Rollback)) throw err;
       });
 
-    // Sub A's source parent is the expense "I3 Dup", Sub B's the income one.
-    expect(parentNames).toEqual({ a: 'I3 Dup/false', b: 'I3 Dup/true' });
+    // Each child's source parent is the "Shared Name" row of its own type.
+    expect(parents).toEqual({
+      expense: { name: 'Shared Name', isIncome: false },
+      income: { name: 'Shared Name', isIncome: true },
+    });
   });
 });
