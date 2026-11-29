@@ -10,6 +10,8 @@ jobs:
   validate:
     name: Typecheck, lint, and test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     services:
       postgres:
@@ -40,6 +42,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks-action scans the PR's commit range
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v3
@@ -55,6 +59,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Typecheck shared
+        run: pnpm --filter @finance/shared typecheck
+
       - name: Typecheck API
         run: pnpm --filter api typecheck
 
@@ -67,6 +74,9 @@ jobs:
       - name: Lint web
         run: pnpm --filter web lint
 
+      - name: Lint shared
+        run: pnpm --filter @finance/shared lint
+
       - name: Run database migrations
         run: pnpm --filter api db:migrate
         env:
@@ -74,3 +84,17 @@ jobs:
 
       - name: Test API
         run: pnpm --filter api test
+
+      - name: Build shared
+        run: pnpm --filter @finance/shared build
+
+      - name: Build API
+        run: pnpm --filter api build
+
+      - name: Build web
+        run: pnpm --filter web build
+
+      - name: Secret scan (merge-gate mirror of the pre-commit gitleaks scan)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,10 +1,66 @@
 #!/bin/sh
-output=$(pnpm test 2>&1)
-exit_code=$?
+# Quality gate, push layer. Fails closed. Git passes one line per pushed ref on stdin:
+#   <local ref> <local sha> <remote ref> <remote sha>
+# Husky runs this under `sh -e`, so every command whose failure is handled captures its exit code.
 
-if [ $exit_code -ne 0 ]; then
-  echo "$output" | grep -E "FAIL |Error:|No test suite found" | head -20 >&2
-  echo "" >&2
-  echo "Tests failed — push aborted. Run 'pnpm test' for full output." >&2
+zero=0000000000000000000000000000000000000000
+run_tests=false
+blocked=false
+drift_files=""
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # A delete pushes nothing to test.
+  [ "$local_sha" = "$zero" ] && continue
+
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "pre-push: direct push to main is blocked. Push a branch and open a PR." >&2
+    blocked=true
+    continue
+  fi
+
+  run_tests=true
+
+  # Drift warning: main changed toolchain files since this branch left it.
+  if git rev-parse --verify -q origin/main >/dev/null; then
+    base=$(git merge-base "$local_sha" origin/main 2>/dev/null || true)
+    if [ -n "$base" ]; then
+      changed=$(git diff --name-only "$base" origin/main -- \
+        pnpm-lock.yaml eslint.config.mjs 'tsconfig*.json' '*/tsconfig*.json' '*/*/tsconfig*.json' \
+        2>/dev/null || true)
+      if git diff -U0 "$base" origin/main -- package.json '*/package.json' '*/*/package.json' 2>/dev/null \
+        | grep -qE '^[+-][[:space:]]*"(engines|node|pnpm)"'; then
+        changed="$changed engines"
+      fi
+      if [ -n "$(echo "$changed" | tr -d '[:space:]')" ]; then
+        drift_files="$drift_files $changed"
+      fi
+    fi
+  fi
+done
+
+if $blocked; then
   exit 1
 fi
+
+if [ -n "$(echo "$drift_files" | tr -d '[:space:]')" ]; then
+  echo "pre-push: warning: origin/main changed toolchain files since this branch left it:" >&2
+  echo "$drift_files" | tr ' ' '\n' | sort -u | sed '/^$/d; s/^/  /' >&2
+  echo "Rebase on origin/main before trusting a local pass. Not blocking." >&2
+fi
+
+$run_tests || exit 0
+
+# The full API suite, the same script CI runs. Not `--changed`: it misses config-only changes and
+# subset runs flake (see knowledge/quality-gate.md).
+echo "pre-push: running the API test suite..." >&2
+exit_code=0
+output=$(pnpm --filter api test 2>&1) || exit_code=$?
+
+if [ "$exit_code" -ne 0 ]; then
+  echo "$output" | tail -40 >&2
+  echo "" >&2
+  echo "pre-push: tests failed (exit $exit_code). Push aborted. Run 'pnpm --filter api test' for the full output." >&2
+  exit 1
+fi
+
+echo "$output" | grep -E "Test Files|Tests " | tail -2 >&2

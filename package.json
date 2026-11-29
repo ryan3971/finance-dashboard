@@ -21,10 +21,13 @@
   },
   "lint-staged": {
     "apps/api/src/**/*.ts": [
-      "eslint --fix --max-warnings=0"
+      "eslint --max-warnings=0"
     ],
     "apps/web/src/**/*.{ts,tsx}": [
-      "eslint --fix --max-warnings=0"
+      "eslint --max-warnings=0"
+    ],
+    "packages/shared/src/**/*.ts": [
+      "eslint --max-warnings=0"
     ]
   },
   "pnpm": {

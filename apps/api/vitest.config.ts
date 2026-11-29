@@ -1,5 +1,11 @@
 import { defineConfig } from 'vitest/config';
+import * as dotenv from 'dotenv';
 import path from 'path';
+
+// Committed, non-secret test values (both DB URLs → finance_test). Loaded here, in the main process,
+// so globalSetup and every worker inherit them before lib/config reads apps/api/.env. dotenv never
+// overrides a variable that is already set, so CI's env block wins.
+dotenv.config({ path: path.resolve(__dirname, 'test.env') });
 
 export default defineConfig({
   // resolve.alias applies to both the main vite-node process (globalSetup) and
