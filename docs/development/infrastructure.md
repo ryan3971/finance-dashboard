@@ -31,8 +31,8 @@ This document covers all infrastructure files — Terraform (IaC), GitHub Action
 ├── .github/
 │   └── workflows/
 │       ├── validate.yml          # CI: typecheck, lint, test
-│       ├── deploy-api.yml        # CD: build → push ECR → migrate → deploy ECS
-│       └── deploy-frontend.yml   # CD: build → sync S3 → invalidate CloudFront
+│       ├── deploy-api.yml        # CD (paused): build → push ECR → migrate → deploy ECS
+│       └── deploy-frontend.yml   # CD (paused): build → sync S3 → invalidate CloudFront
 ├── apps/
 │   └── api/
 │       └── Dockerfile            # Multi-stage API image build
@@ -164,11 +164,11 @@ All three workflows use OIDC to assume the `github-actions` IAM role — no AWS 
 5. Runs database migrations (`pnpm db:migrate`).
 6. Runs the full API test suite.
 
-The deploy workflows only trigger after this workflow completes successfully on `main`.
+The deploy workflows are paused and no longer run after this one. The comment at the top of each says how to restore that.
 
 ### `deploy-api.yml` — API CD
 
-**Triggers:** `validate.yml` completes successfully on `main`.
+**Triggers:** Paused. Manual only, from `main` (Actions tab → Run workflow). A manual run doesn't check that `validate.yml` passed.
 
 **Concurrency:** Serialised per branch (`cancel-in-progress: false`) — a queued deploy is never dropped.
 
@@ -202,7 +202,7 @@ The deploy workflows only trigger after this workflow completes successfully on 
 
 ### `deploy-frontend.yml` — Frontend CD
 
-**Triggers:** `validate.yml` completes successfully on `main`.
+**Triggers:** Paused. Manual only, from `main` (Actions tab → Run workflow). A manual run doesn't check that `validate.yml` passed.
 
 **Steps in detail:**
 
@@ -581,9 +581,9 @@ Both certs are validated via Route53 DNS CNAME records created automatically by 
 
 ## Deployment Runbook
 
-### Normal code deployment (automated)
+### Normal code deployment (paused)
 
-Push to `main`. GitHub Actions runs `validate.yml`, then (on success) triggers `deploy-api.yml` and `deploy-frontend.yml` in parallel.
+A merge to `main` runs `validate.yml` and deploys nothing. To deploy, run `deploy-api.yml` and `deploy-frontend.yml` by hand from the Actions tab, on `main`.
 
 ### Manual API deployment
 

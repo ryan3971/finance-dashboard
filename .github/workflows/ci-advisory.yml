@@ -1,7 +1,7 @@
 # dev-toolkit CI baseline: advisory job. Scheduled weekly + manual dispatch only.
 # Never a merge blocker — audit noise as a gate trains bypass. Findings land in the job
 # summary for a weekly triage habit. A separate file from validate.yml so it carries no
-# risk to the "Validate" workflow name that deploy-api.yml/deploy-frontend.yml key off of.
+# risk to the "Validate" workflow name that the paused deploy workflows key off when restored.
 name: ci-advisory
 
 on:
